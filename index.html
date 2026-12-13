@@ -745,7 +745,7 @@ ${csample?`<label class="ck"><input type="radio" name="smode" value="claude" ${K
 /* ================= CỘNG ĐỒNG (Firebase) ================= */
 /* Dán cấu hình Firebase vào dòng dưới (thay null) để mọi người dùng chung máy chủ, ví dụ:
    const FB_CONFIG={"apiKey":"…","authDomain":"….firebaseapp.com","projectId":"…","appId":"…"}; */
-const FB_CONFIG=null;
+const FB_CONFIG={"apiKey":"AIzaSyADx_MsggMg1_yNf7GbAndYfMtPUf7Ua8M","authDomain":"tieng-trung-3d42a.firebaseapp.com","projectId":"tieng-trung-3d42a","storageBucket":"tieng-trung-3d42a.firebasestorage.app","messagingSenderId":"358667485017","appId":"1:358667485017:web:29d8e480f6a8b6b164d648"};
 function parseCfg(t){if(!t)return null;try{const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a<0||b<a)return null;const j=t.slice(a,b+1).replace(/([{,]\s*)([A-Za-z_]\w*)\s*:/g,'$1"$2":').replace(/'/g,'"').replace(/,\s*}/g,'}');const o=JSON.parse(j);return o.apiKey&&o.projectId?o:null}catch(e){return null}}
 const fbCfg=()=>FB_CONFIG||parseCfg(localStorage.getItem('tt12-fb'));
 let fbReady=false,fbLoading=null,db=null,me=null,mem=null,isAdmin=false,socTaken=null,chatUnsub=null,chatMsgs=[],invite='',fbErr='',lbRows=null;
