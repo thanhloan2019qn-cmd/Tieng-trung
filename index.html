@@ -345,7 +345,13 @@ try{pickVoice();speechSynthesis.onvoiceschanged=pickVoice}catch(e){}
 function knownDict(){const d=new Set();for(const x of BANK1)d.add(x[0]);for(const x of BANK2)d.add(x[0]);for(const l of Object.values(S.les))for(const x of [...(l.A||[]),...(l.B||[])])d.add(x[0]);for(const k of Object.keys(S.srs))d.add(k);return d}
 function seg(sent,dict){dict=dict||knownDict();const s=strip(sent),out=[];let i=0;
  while(i<s.length){let m=0;for(let L=Math.min(5,s.length-i);L>1;L--){if(dict.has(s.slice(i,i+L))){m=L;break}}if(!m)m=Math.min(2,s.length-i);out.push(s.slice(i,i+m));i+=m}return out}
-function speakParts(parts,rate){try{speechSynthesis.cancel();parts.forEach(p=>{const u=new SpeechSynthesisUtterance(p);u.lang='zh-CN';if(zhVoice)u.voice=zhVoice;u.rate=rate;speechSynthesis.speak(u)})}catch(e){toast('Máy này chưa phát được giọng đọc')}}
+let ttsWarned=false;
+function noVoiceTip(){const ios=/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);toast(ios?'Không nghe thấy? Tắt chế độ Im lặng, tăng âm lượng. Nếu vẫn im: Cài đặt → Trợ năng → Nội dung được đọc → Giọng nói → Tiếng Trung (Trung Quốc đại lục) → tải 1 giọng.':'Không nghe thấy? Tăng âm lượng. Nếu vẫn im: Cài đặt → Quản lý chung → Ngôn ngữ → Chuyển văn bản thành giọng nói → Google → tải giọng Tiếng Trung.')}
+function speakParts(parts,rate){const ss=window.speechSynthesis;if(!ss||!window.SpeechSynthesisUtterance){toast('Trình duyệt này không có giọng đọc. Hãy dùng Chrome hoặc Safari.');return}
+ if(!zhVoice)pickVoice();let started=false;
+ const go=()=>{try{if(ss.paused)ss.resume();parts.forEach((p,i)=>{const u=new SpeechSynthesisUtterance(p);u.lang='zh-CN';if(zhVoice)u.voice=zhVoice;u.rate=rate;u.volume=1;u.onstart=()=>{started=true};u.onerror=e=>{if(!/interrupted|canceled/.test(e.error||'')&&!ttsWarned){ttsWarned=true;noVoiceTip()}};ss.speak(u)});
+  setTimeout(()=>{if(!started&&!ss.speaking&&!ttsWarned){ttsWarned=true;noVoiceTip()}},2500)}catch(e){noVoiceTip()}};
+ if(ss.speaking||ss.pending){ss.cancel();setTimeout(go,150)}else go()}
 function say(text,slow){text=String(text).replace(/…/g,'');
  if(ctts){ctts.speak(slow?seg(text).join('，'):text,{language:'zh-CN',rate:slow?.7:1}).catch(()=>{});return}
  if(slow)speakParts(seg(text),.6);else speakParts([text],.95)}
