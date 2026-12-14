@@ -377,20 +377,28 @@ const micBtn=(cb,data,label,big)=>`<button class="mic ${big?'bigmic':''}" data-a
 /* ================= AI ================= */
 let fbAI=null,F=null;
 const MODELS=['gemini-3.8-flash','gemini-3.5-flash-lite','gemini-4-hydrogen'];let mIdx=0;
+const normPy=x=>String(x).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ü/g,'v').toLowerCase().replace(/[^a-z]/g,'');
+const sameAns=(a,zh,py)=>{const A=strip(a);if(!A)return false;if(hasHan(A))return A===strip(zh);return normPy(A)===normPy(py)};
 const aiReady=()=>!!(window.__AI_MOCK||K.key||fbAI||csample);
 function parseJSON(t){if(t&&typeof t==='object')return t;t=String(t||'');const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a<0||b<a)throw {code:'parse',message:'AI trả lời sai định dạng, thử lại'};return JSON.parse(t.slice(a,b+1))}
 const modelErr=e=>/not.?found|404|unsupported|does not exist|not available|invalid model/i.test(String(e&&e.message||e));
 const quotaErr=e=>/quota|rate.?limit|429|exhaust|resource_exhausted|too many|overloaded|503|unavailable/i.test(String(e&&e.message||e));
 const COOL={};let lastAIErr='';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-async function aiCall(prompt,audio){prompt+='\nChỉ trả về đúng một đối tượng JSON, không thêm chữ nào khác.';
+const FAST=['gemini-3.5-flash-lite','gemini-3.8-flash','gemini-4-hydrogen'];
+const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej({code:'timeout',message:'AI phản hồi quá lâu'}),ms))]);
+async function aiCall(prompt,audio,opt){opt=opt||{};prompt+='\nChỉ trả về đúng một đối tượng JSON, không thêm chữ nào khác.';
  if(window.__AI_MOCK)return window.__AI_MOCK(prompt,audio);
- if(K.key){let last;for(let i=mIdx;i<MODELS.length;i++){const parts=[{text:prompt}];if(audio)parts.push({inlineData:{mimeType:'audio/wav',data:audio}});
-   const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+(K.model||MODELS[i])+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':K.key},body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:{responseMimeType:'application/json'}})});
-   const j=await r.json().catch(()=>({}));if(r.ok){mIdx=i;const c=(j.candidates||[])[0];return parseJSON(((c&&c.content&&c.content.parts)||[]).map(p=>p.text||'').join(''))}
-   last={message:(j.error&&j.error.message)||('Lỗi '+r.status)};if(K.model||!modelErr(last))throw last}throw last}
- if(!fbAI&&fbLoading)await fbLoading;
- if(fbAI){let last;for(let round=0;round<2;round++){for(let i=0;i<MODELS.length;i++){const mdl=MODELS[i];if((COOL[mdl]||0)>Date.now())continue;try{const m=F.ai.getGenerativeModel(fbAI,{model:mdl,generationConfig:{responseMimeType:'application/json'}});const parts=[{text:prompt}];if(audio)parts.push({inlineData:{mimeType:'audio/wav',data:audio}});const r=await m.generateContent(parts);lastAIErr='';return parseJSON(r.response.text())}catch(e){last=e;lastAIErr=mdl+': '+String(e&&e.message||e).slice(0,300);if(modelErr(e)){COOL[mdl]=Date.now()+864e5;continue}if(quotaErr(e)){COOL[mdl]=Date.now()+60000;continue}throw e}}if(round===0){for(const k in COOL)if(COOL[k]-Date.now()<70000)delete COOL[k];await wait(4000)}}throw last}
+ const list=opt.fast?FAST:MODELS,tmo=opt.fast?20000:audio?45000:60000;
+ const parts=[{text:prompt}];if(audio)parts.push({inlineData:{mimeType:'audio/wav',data:audio}});
+ if(!K.key&&!fbAI&&fbLoading)await fbLoading;
+ const one=async mdl=>{if(K.key){const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+mdl+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':K.key},body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:{responseMimeType:'application/json'}})});
+   const j=await r.json().catch(()=>({}));if(!r.ok)throw {message:(j.error&&j.error.message)||('Lỗi '+r.status)};const c=(j.candidates||[])[0];return parseJSON(((c&&c.content&&c.content.parts)||[]).map(p=>p.text||'').join(''))}
+  const m=F.ai.getGenerativeModel(fbAI,{model:mdl,generationConfig:{responseMimeType:'application/json'}});const r=await m.generateContent(parts);return parseJSON(r.response.text())};
+ if(K.key||fbAI){let last;for(let round=0;round<2;round++){for(const mdl of (K.key&&K.model?[K.model]:list)){if((COOL[mdl]||0)>Date.now())continue;
+   try{const r=await withTimeout(one(mdl),tmo);lastAIErr='';return r}
+   catch(e){last=e;lastAIErr=mdl+': '+String(e&&e.message||e).slice(0,300);if(modelErr(e)){COOL[mdl]=Date.now()+864e5;continue}if(quotaErr(e)||e.code==='timeout'||e.code==='parse'||e instanceof SyntaxError){COOL[mdl]=Date.now()+(e.code==='parse'||e instanceof SyntaxError?0:60000);continue}throw e}}
+  if(round===0){for(const k in COOL)if(COOL[k]-Date.now()<70000)delete COOL[k];await wait(3000)}}throw last}
  if(csample&&!audio){const r=await csample.json(prompt);return r||{}}
  throw {code:'none',message:'Chưa có AI'}}
 const aiErr=e=>{const m=String(e&&e.message||e||'');if(/App Check|appCheck|app-check/i.test(m)){toast('AI bị chặn vì App Check chưa xác minh được trang. Tải lại trang thử lại; nếu vẫn lỗi, báo quản trị viên.');return}toast(e&&e.code==='none'?'Chưa kết nối được AI. Kiểm tra mạng rồi thử lại.':quotaErr(e)?'Cả 3 model AI miễn phí đều đang hết lượt. Đợi 1–2 phút rồi thử lại (xem chi tiết ở Cài đặt).':'AI lỗi: '+m.slice(0,140))};
@@ -623,13 +631,14 @@ function vTrans(){const t=TV;if(!lessonBy(curKey()))return needLesson();
  return `<div class="card"><p class="cnt">Câu ${t.i+1}/${t.items.length} · đúng ${t.ok}</p><p class="lab">Dịch sang tiếng Trung</p><p class="big2">${esc(x.vi)}</p><textarea id="tans" rows="2" placeholder="Gõ chữ Hán hoặc pinyin" ${r?'readonly':''}>${esc(t.ans)}</textarea>${r?`<p class="${r.ok?'good':'bad'}">${r.ok?'Đúng':'Chưa đúng'}</p><p class="big3">${esc(r.zh)}</p><p class="py">${esc(r.py)}</p>${r.note?`<p>${esc(r.note)}</p>`:''}<div class="row"><button data-act="say" data-t="${esc(r.zh)}">${ICON.play}Nghe</button><button class="pri" data-act="tnext">Câu tiếp</button></div>`:`<div class="row"><button class="pri" data-act="tcheck" ${t.busy?'disabled':''}>${t.busy?'AI đang chấm…':'Chấm'}</button><button data-act="tskip">Không biết, xem đáp án</button></div>`}</div>`}
 function addStuck(x){if(!x||!x.zh)return;S.stuck=S.stuck.filter(s=>s.zh!==x.zh);S.stuck.push({vi:x.vi||'',zh:x.zh,py:x.py||''});S.stuck=S.stuck.slice(-30)}
 async function tCheck(){const t=TV;if(t.busy)return;const x=t.items[t.i],a=(($('#tans')||{}).value||'').trim();t.ans=a;if(!a){toast('Hãy gõ câu trả lời trước');return}
+ if(sameAns(a,x.zh,x.py)){t.res={ok:true,zh:x.zh,py:x.py,note:'Chính xác!'};t.ok++;addXP(5);save();route();return}
  t.busy=true;route();
  try{const r=await aiCall(`Bạn là giáo viên tiếng Trung nghiêm túc, chấm bài dịch Việt→Trung của người học trình độ ${lvDesc(lvIdx(S.week))}.
 Câu tiếng Việt: "${x.vi}"
 Đáp án tham khảo: "${x.zh}"
 Bài làm: "${a}"
-Đúng khi: đủ ý, ngữ pháp đúng, từ dùng tự nhiên (chấp nhận cách nói khác đáp án; nếu viết pinyin thì chấm theo pinyin, bỏ qua dấu thanh). Sai khi thiếu ý, sai nghĩa, sai trật tự từ hoặc sai ngữ pháp.
-JSON: {"ok": true hoặc false, "zh": "câu đúng tự nhiên nhất bằng chữ Hán (giữ bài làm nếu đã đúng)", "py": "pinyin có dấu thanh", "note": "nhận xét tiếng Việt tối đa 30 từ, chỉ rõ lỗi nếu có"}`);
+Đúng khi: đủ ý, ngữ pháp đúng, từ dùng tự nhiên (chấp nhận cách nói khác đáp án; nếu viết pinyin thì chấm theo pinyin, bỏ qua dấu thanh). Sai khi thiếu ý, sai nghĩa, sai trật tự từ hoặc sai ngữ pháp. Trả lời ngắn gọn.
+JSON: {"ok": true hoặc false, "zh": "câu đúng tự nhiên nhất bằng chữ Hán (giữ bài làm nếu đã đúng)", "py": "pinyin có dấu thanh", "note": "nhận xét tiếng Việt tối đa 25 từ, chỉ rõ lỗi nếu có"}`,null,{fast:true});
   t.res={ok:!!r.ok,zh:String(r.zh||x.zh),py:String(r.py||x.py),note:String(r.note||'')};if(t.res.ok){t.ok++;addXP(5)}else addStuck(x);save()}
  catch(e){aiErr(e)}t.busy=false;route()}
 
@@ -718,8 +727,8 @@ function vTest(){const t=T5;
  if(k==='N'){h+=`<p style="margin-top:0">Nghe câu hỏi rồi bấm micro, trả lời bằng tiếng Trung 1–3 câu, bấm lần nữa để nộp. AI nghe giọng bạn và chấm.</p><p class="big3">${esc(it[0])}</p><p class="py">${esc(it[1])}</p><p class="vi">${esc(it[2])}</p><div class="row"><button data-act="say" data-t="${esc(it[0])}">${ICON.play}Nghe câu hỏi</button></div>`;
   h+=t.r?`<div class="card" style="margin-top:10px;padding:12px"><span class="score">${t.r.score}/2</span><span class="mut">AI nghe được: <span class="zh">${esc(t.r.heard)}</span></span><p>${esc(t.r.note||'')}</p></div><button class="pri" data-act="t5nnext">Tiếp</button>`:t.busy?'<p class="mut">AI đang nghe và chấm…</p>':canRec()?`<div class="row">${micBtn('t5n',{},'Trả lời',true)}<button data-act="t5nzero">Không trả lời được</button></div>`:`<p class="note">Trình duyệt này không cho ghi âm. Hãy mở bằng Safari hoặc Chrome mới nhất.</p><button data-act="t5nzero">Bỏ qua</button>`}
  return h+'</div>'}
-async function t5dgrade(){const t=T5,it=TEST.D[t.tier][t.item],a=(($('#t5a')||{}).value||'').trim();t.ans=a;if(!a){toast('Hãy gõ câu trả lời');return}t.busy=true;route();
- try{const r=await aiCall(`Chấm nghiêm túc bài dịch Việt→Trung trong bài kiểm tra trình độ ${LVN[t.tier+1]}. Câu tiếng Việt: "${it[0]}". Đáp án tham khảo: "${it[1]}". Bài làm: "${a}". Đạt khi đủ ý và ngữ pháp đúng (chấp nhận cách nói khác, pinyin thiếu dấu). Không đạt khi sai nghĩa, thiếu ý, sai trật tự từ hoặc sai cấu trúc chính. JSON: {"ok":true hoặc false,"note":"nhận xét tiếng Việt tối đa 25 từ"}`);t.r={ok:!!r.ok,note:String(r.note||'')}}catch(e){aiErr(e)}t.busy=false;route()}
+async function t5dgrade(){const t=T5,it=TEST.D[t.tier][t.item],a=(($('#t5a')||{}).value||'').trim();t.ans=a;if(!a){toast('Hãy gõ câu trả lời');return}if(sameAns(a,it[1],it[2])){t.r={ok:true,note:'Chính xác!'};route();return}t.busy=true;route();
+ try{const r=await aiCall(`Chấm nghiêm túc bài dịch Việt→Trung trong bài kiểm tra trình độ ${LVN[t.tier+1]}. Câu tiếng Việt: "${it[0]}". Đáp án tham khảo: "${it[1]}". Bài làm: "${a}". Đạt khi đủ ý và ngữ pháp đúng (chấp nhận cách nói khác, pinyin thiếu dấu). Không đạt khi sai nghĩa, thiếu ý, sai trật tự từ hoặc sai cấu trúc chính. JSON: {"ok":true hoặc false,"note":"nhận xét tiếng Việt tối đa 25 từ"}`,null,{fast:true});t.r={ok:!!r.ok,note:String(r.note||'')}}catch(e){aiErr(e)}t.busy=false;route()}
 
 /* ================= TRANG THI ĐẤU ================= */
 let TDV={s:'xh'},lbRows=null,DU=null,duUnsub=null,openDuels=[],RM=null,rmUnsub=null,openRooms=[],JN=null,JQ=null;
@@ -941,7 +950,7 @@ const ACT={
  setpos(){S.week=Math.min(52,Math.max(1,Math.round(Number($('#pw').value)||1)));S.day=Math.min(7,Math.max(1,Math.round(Number($('#pd').value)||1)));save();renderHeader();toast('Đã chuyển đến Tuần '+S.week+' Ngày '+S.day)},
  sprof(){const fresh=S.week===1&&S.day===1&&!Object.keys(S.done).length;S.name=$('#sname').value.trim()||S.name;S.level=Number($('#slv').value);if(fresh){S.base=S.level===0?STARTER.length:0;S.wl={};S.tn={}}S.focus=$('#sfocus').value;save();if(mem&&db)F.fs.updateDoc(D('members/'+me.uid),{name:S.name}).catch(()=>{});toast('Đã lưu');route()},
  skeysave(){K.key=$('#skey').value.trim();saveK();toast(K.key?'Đã lưu key riêng':'Đã xoá key riêng')},
- async aitest(){try{const r=await aiCall('Dịch "xin chào" sang tiếng Trung. JSON: {"zh":"…","py":"…"}');toast('AI chạy tốt: '+String(r.zh||'')+' '+String(r.py||''))}catch(e){aiErr(e)}},
+ async aitest(){try{const r=await aiCall('Dịch "xin chào" sang tiếng Trung. JSON: {"zh":"…","py":"…"}',null,{fast:true});toast('AI chạy tốt: '+String(r.zh||'')+' '+String(r.py||''))}catch(e){aiErr(e)}},
  export(){const t=JSON.stringify(S);$('#bk').value=t;try{navigator.clipboard.writeText(t).then(()=>toast('Đã sao chép dữ liệu'),()=>toast('Dữ liệu đã hiện trong ô, hãy tự sao chép'))}catch(e){toast('Dữ liệu đã hiện trong ô, hãy tự sao chép')}},
  import(){try{const r=migrate(JSON.parse($('#bk').value));if(!r)throw 0;S=r;save();route();toast('Đã khôi phục dữ liệu')}catch(e){toast('Dữ liệu không hợp lệ')}},
  reset(b){if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='Bấm lần nữa để xoá thật';return}S=blank();save();go('hom-nay')},
