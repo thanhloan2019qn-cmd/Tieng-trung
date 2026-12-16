@@ -382,7 +382,7 @@ const sameAns=(a,zh,py)=>{const A=strip(a);if(!A)return false;if(hasHan(A))retur
 const aiReady=()=>!!(window.__AI_MOCK||K.key||fbAI||csample);
 function parseJSON(t){if(t&&typeof t==='object')return t;t=String(t||'');const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a<0||b<a)throw {code:'parse',message:'AI trả lời sai định dạng, thử lại'};return JSON.parse(t.slice(a,b+1))}
 const modelErr=e=>/not.?found|404|unsupported|does not exist|not available|invalid model/i.test(String(e&&e.message||e));
-const quotaErr=e=>/quota|rate.?limit|429|exhaust|resource_exhausted|too many|overloaded|503|unavailable/i.test(String(e&&e.message||e));
+const quotaErr=e=>/quota|rate.?limit|429|exhaust|resource_exhausted|too many|overloaded|503|500|unavailable|high demand|demand|try again|temporar|internal|deadline|busy/i.test(String(e&&e.message||e));
 const COOL={};let lastAIErr='';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const FAST=['gemini-3.5-flash-lite','gemini-3.8-flash','gemini-4-hydrogen'];const NOTHINK={};
@@ -407,11 +407,11 @@ async function aiCall(prompt,audio,opt){opt=opt||{};prompt+='\nChỉ trả về 
      if(modelErr(e)){COOL[mdl]=Date.now()+864e5;break}
      if(e.code==='parse'||e instanceof SyntaxError)break;
      if(quotaErr(e)||e.code==='timeout'){COOL[mdl]=Date.now()+60000;break}
-     throw e}}}
+     if(/App Check|app-check|API key|permission|unauthenticated|403/i.test(msg))throw e;break}}}
   if(round+1<rounds){for(const k in COOL)if(COOL[k]-Date.now()<70000)delete COOL[k];await wait(2000)}}throw last||{code:'timeout',message:'AI phản hồi quá lâu'}}
  if(csample&&!audio){const r=await csample.json(prompt);return r||{}}
  throw {code:'none',message:'Chưa có AI'}}
-const aiErr=e=>{const m=String(e&&e.message||e||'');if(/App Check|appCheck|app-check/i.test(m)){toast('AI bị chặn vì App Check chưa xác minh được trang. Tải lại trang thử lại; nếu vẫn lỗi, báo quản trị viên.');return}toast(e&&e.code==='none'?'Chưa kết nối được AI. Kiểm tra mạng rồi thử lại.':quotaErr(e)?'Cả 3 model AI miễn phí đều đang hết lượt. Đợi 1–2 phút rồi thử lại (xem chi tiết ở Cài đặt).':'AI lỗi: '+m.slice(0,140))};
+const aiErr=e=>{const m=String(e&&e.message||e||'');if(/App Check|appCheck|app-check/i.test(m)){toast('AI bị chặn vì App Check chưa xác minh được trang. Tải lại trang thử lại; nếu vẫn lỗi, báo quản trị viên.');return}toast(e&&e.code==='none'?'Chưa kết nối được AI. Kiểm tra mạng rồi thử lại.':quotaErr(e)?'AI của Google đang quá đông người dùng (cả 3 model). Đợi 1–2 phút rồi bấm lại nhé.':'AI lỗi: '+m.slice(0,140))};
 
 /* ================= FIREBASE ================= */
 const FB_CONFIG={"apiKey":"AIzaSyADx_MsggMg1_yNf7GbAndYfMtPUf7Ua8M","authDomain":"tieng-trung-3d42a.firebaseapp.com","projectId":"tieng-trung-3d42a","storageBucket":"tieng-trung-3d42a.firebasestorage.app","messagingSenderId":"358667485017","appId":"1:358667485017:web:29d8e480f6a8b6b164d648"};
